@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Local settings (COM port, band memory)
+settings.json
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
