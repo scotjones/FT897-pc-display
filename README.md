@@ -23,6 +23,10 @@ With **Control** ticked:
 - **Favourites:** one-click frequencies. FM ones can carry a repeater shift, offset and CTCSS tone.
 - **Sweep:** steps across a range, plots the S-meter, then puts the radio back. Click a peak to tune to it.
 
+| Transmitting | Control ticked |
+|---|---|
+| ![Transmitting](docs/screenshot_tx.png) | ![Control ticked](docs/screenshot_control.png) |
+
 There's a **demo mode** with a simulated radio, so you can try all of this without the rig. It even keys up now and then, unprompted, like some people on 2 m.
 
 ## Windows setup (one time)
