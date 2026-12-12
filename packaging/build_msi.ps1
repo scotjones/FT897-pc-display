@@ -8,7 +8,8 @@
 #
 # WiX v7 asks you to accept its licence (the Open Source Maintenance Fee
 # EULA). The fee only applies above US$10,000 a year of revenue, so a
-# hobby project owes nothing; -AcceptWixEula passes that acceptance on.
+# hobby project owes nothing. -AcceptWixEula runs `wix eula accept wix7`
+# for you (once per PC); without it, run that yourself first.
 
 param(
     [string]$Icon = "meter",
@@ -40,11 +41,9 @@ if (-not (Get-Command wix -ErrorAction SilentlyContinue)) {
     dotnet tool install --global wix --version $WixVersion
     $env:PATH += ";$env:USERPROFILE\.dotnet\tools"
 }
+if ($AcceptWixEula) { wix eula accept wix7 }
 wix extension add --global "WixToolset.UI.wixext/$WixVersion" "WixToolset.Util.wixext/$WixVersion"
 if ($LASTEXITCODE) { throw "adding WiX extensions failed" }
-
-$eula = @()
-if ($AcceptWixEula) { $eula = @("-acceptEula", "wix7") }
 
 $msi = "dist\FT897Display-$Version.msi"
 wix build packaging\Package.wxs -arch x64 `
@@ -54,6 +53,6 @@ wix build packaging\Package.wxs -arch x64 `
     -d "ArtDir=$Root\packaging\build" `
     -d "IconFile=$Root\packaging\app.ico" `
     -culture en-GB `
-    @eula -out $msi
+    -out $msi
 if ($LASTEXITCODE) { throw "wix build failed" }
 Write-Host "== Built $msi"
