@@ -17,6 +17,7 @@ Needs Python 3 with Tkinter (standard on Windows), pyserial and Pillow.
 import argparse
 import datetime as dt
 import json
+import os
 import queue
 import sys
 import time
@@ -27,6 +28,7 @@ from tkinter import ttk
 from ft897cat import bandplan as BP
 from ft897cat import bands as B
 from ft897cat import protocol as P
+from ft897cat import __version__
 from ft897cat.logbook import ActivityLog
 from ft897cat.radio import Poller, Radio
 from ft897cat.rigctld import RigServer
@@ -38,7 +40,28 @@ from ft897gui.widgets import (BG, BLUE, GREEN, LCD, PANEL, RED, SEG_OFF, TEXT, C
 from ft897gui.windows import Favourites, FavouritesWindow, MiniMeter, SweepWindow
 
 HERE = Path(__file__).resolve().parent
-SETTINGS_FILE = HERE / "settings.json"
+
+
+def data_dir():
+    """Where settings, favourites and logs live.
+
+    Running from source: next to the script, as before. Installed (frozen
+    by PyInstaller): %APPDATA%\\FT897 Display, because Program Files is read-only
+    and an uninstall/upgrade must not take your logs with it."""
+    if getattr(sys, "frozen", False):
+        base = Path(os.environ.get("APPDATA") or Path.home()) / "FT897 Display"
+        base.mkdir(parents=True, exist_ok=True)
+        return base
+    return HERE
+
+
+def resource(name):
+    """A file shipped with the app (PyInstaller unpacks these to _MEIPASS)."""
+    return Path(getattr(sys, "_MEIPASS", HERE)) / name
+
+
+DATA = data_dir()
+SETTINGS_FILE = DATA / "settings.json"
 BAUDS = ("4800", "9600", "38400")
 DEMO_PORT = "DEMO (simulated radio)"
 MODES = ("LSB", "USB", "CW", "CWR", "AM", "FM", "FMN", "DIG", "PKT")
@@ -71,7 +94,7 @@ class App:
         self.radio = None
         self.mini = None
         self.settings = load_settings()
-        self.favs = Favourites(HERE / "favourites.json")
+        self.favs = Favourites(DATA / "favourites.json")
         self.band_mem = dict(self.settings.get("band_memory", {}))
         self.last_state = None
         self.err_until = 0.0
@@ -79,9 +102,15 @@ class App:
         self.mode_target = None
         self.clar_on = False
         self.connected_text = "Not connected"
-        self.log = ActivityLog(str(HERE / "logs"))
+        self.log = ActivityLog(str(DATA / "logs"))
 
         root.title("FT-897 Display")
+        icon = resource("packaging/app.ico")
+        if icon.exists():
+            try:
+                root.iconbitmap(default=str(icon))   # also used by pop-up windows
+            except tk.TclError:
+                pass
         root.configure(bg=BG)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.ui_font = f = pick_font(root, "Segoe UI Variable Display", "Segoe UI",
@@ -638,6 +667,7 @@ class App:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="FT-897 PC display")
+    ap.add_argument("--version", action="version", version=f"FT-897 Display {__version__}")
     ap.add_argument("--demo", action="store_true", help="use a simulated radio")
     ap.add_argument("--port", help="serial port, e.g. COM14")
     ap.add_argument("--baud", type=int, choices=(4800, 9600, 38400))

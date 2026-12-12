@@ -29,7 +29,29 @@ With **Control** ticked:
 
 There's a **demo mode** with a simulated radio, so you can try all of this without the rig. It even keys up now and then, unprompted, like some people on 2 m.
 
-## Windows setup (one time)
+## Installing on Windows (the easy way)
+
+Download `FT897Display-<version>.msi` from the [Releases page](https://github.com/scotjones/ft897-pc-display/releases) and run it. It contains everything, Python included, so there's nothing else to install. You still need the radio set up (step 3 below).
+
+- **Install** uses the defaults: just for you, in `%LocalAppData%\Programs\FT-897 Display`, no admin needed.
+- **Advanced** lets you pick **Just me** or **Everyone** (Program Files, needs admin), choose the folder, and untick the desktop shortcut.
+- You get Start menu shortcuts for the app, a demo-mode version, and your settings and logs folder.
+- Installing a newer MSI upgrades the old one. Uninstall from **Settings > Apps** as usual.
+- Windows may say "Windows protected your PC" because the MSI isn't code-signed. Click **More info > Run anyway**.
+
+The installed copy keeps `settings.json`, `favourites.json` and `logs\` in `%APPDATA%\FT897 Display`, so they survive upgrades and uninstalls. (Running from source still keeps them next to the script.)
+
+### Building the MSI yourself
+
+GitHub builds and tests the MSI on every push (Actions tab, "Build MSI", download the artifact). Pushing a tag such as `v1.0.1` also makes a GitHub release with the MSI attached; bump `__version__` in `ft897cat/__init__.py` to match first. To build on your own PC you need Python and the [.NET SDK](https://dotnet.microsoft.com/download), then:
+
+```
+powershell -ExecutionPolicy Bypass -File packaging\build_msi.ps1 -AcceptWixEula
+```
+
+`packaging/make_icons.py` draws the icon options; `-Icon lcd` (or mast, bars, dial) builds with a different one.
+
+## Running from source (one time setup)
 
 1. **Install Python 3** from <https://www.python.org/downloads/windows/>. On the first installer screen, tick **"Add python.exe to PATH"**. Tkinter comes with it.
 2. **Install the two libraries** (pyserial and Pillow): double-click `install.bat`, or run `py -m pip install -r requirements.txt`.
