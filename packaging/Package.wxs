@@ -32,8 +32,6 @@
          offers Just me / Everyone, then the folder, then the optional bits. -->
     <Property Id="ApplicationFolderName" Value="FT-897 Display" />
     <Property Id="WixAppFolder" Value="WixPerUserFolder" />
-    <WixVariable Id="WixUISupportPerUser" Value="1" />
-    <WixVariable Id="WixUISupportPerMachine" Value="1" />
     <WixVariable Id="WixUILicenseRtf" Value="$(ArtDir)\License.rtf" />
     <WixVariable Id="WixUIBannerBmp" Value="$(ArtDir)\banner.bmp" />
     <WixVariable Id="WixUIDialogBmp" Value="$(ArtDir)\dialog.bmp" />
