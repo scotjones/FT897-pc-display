@@ -52,7 +52,6 @@ wix build packaging\Package.wxs -arch x64 `
     -d "AppDir=$Root\dist\FT897Display" `
     -d "ArtDir=$Root\packaging\build" `
     -d "IconFile=$Root\packaging\app.ico" `
-    -culture en-GB `
-    -out $msi
+    -culture en-US -out $msi
 if ($LASTEXITCODE) { throw "wix build failed" }
 Write-Host "== Built $msi"
