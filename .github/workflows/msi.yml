@@ -11,6 +11,9 @@ on:
         description: "Icon (meter, lcd, mast, bars, dial)"
         default: "meter"
 
+permissions:
+  contents: write
+
 jobs:
   msi:
     runs-on: windows-latest
@@ -31,6 +34,27 @@ jobs:
         run: >
           ./packaging/build_msi.ps1 -AcceptWixEula
           -Icon "${{ github.event.inputs.icon || 'meter' }}"
+      - name: Smoke test (install, run, uninstall; just me, then everyone)
+        shell: pwsh
+        run: |
+          $msi = (Get-Item dist\*.msi).FullName
+          function Try-Install($label, $props, $exe) {
+            Write-Host "== $label"
+            $p = Start-Process msiexec -Wait -PassThru -ArgumentList (@("/i", "`"$msi`"", "/qn", "/l*v", "install-$label.log") + $props)
+            if ($p.ExitCode) { Get-Content "install-$label.log" -Tail 60; throw "install failed: $($p.ExitCode)" }
+            if (-not (Test-Path $exe)) { throw "exe not at $exe" }
+            $app = Start-Process $exe -ArgumentList "--demo" -PassThru
+            Start-Sleep 10
+            if ($app.HasExited) { throw "app exited early with $($app.ExitCode)" }
+            Stop-Process $app -Force
+            if (-not (Test-Path "$env:APPDATA\FT897 Display")) { throw "no data folder" }
+            $p = Start-Process msiexec -Wait -PassThru -ArgumentList @("/x", "`"$msi`"", "/qn")
+            if ($p.ExitCode) { throw "uninstall failed: $($p.ExitCode)" }
+            if (Test-Path $exe) { throw "exe left behind after uninstall" }
+            Write-Host "   ok"
+          }
+          Try-Install "just-me" @("MSIINSTALLPERUSER=1", "ALLUSERS=2") "$env:LOCALAPPDATA\Programs\FT-897 Display\FT897Display.exe"
+          Try-Install "everyone" @("ALLUSERS=1", "APPLICATIONFOLDER=`"C:\Radio Apps\FT897`"") "C:\Radio Apps\FT897\FT897Display.exe"
       - uses: actions/upload-artifact@v5
         with:
           name: FT897Display-msi
