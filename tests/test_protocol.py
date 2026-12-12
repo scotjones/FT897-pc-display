@@ -121,3 +121,93 @@ class SafetyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NewFeatureTests(unittest.TestCase):
+    def test_new_command_encodings(self):
+        self.assertEqual(P.cmd_set_ctcss_tone(77.0), bytes([0x07, 0x70, 0x07, 0x70, 0x0B]))
+        self.assertEqual(P.cmd_set_rpt_offset(600_000), bytes([0x00, 0x06, 0x00, 0x00, 0xF9]))
+        self.assertEqual(P.cmd_set_rpt_shift("-"), bytes([0x09, 0, 0, 0, 0x09]))
+        self.assertEqual(P.cmd_set_clar_offset(-1230), bytes([0xFF, 0x00, 0x01, 0x23, 0xF5]))
+        self.assertEqual(P.cmd_read_eeprom(0x008D), bytes([0x00, 0x8C, 0, 0, 0xBB]))
+
+    def test_vfo_split_dig_from_eeprom(self):
+        sim = SimulatedFT897(auto_tx=False)
+        r = Radio(sim)
+        sim.split, sim.vfo_b, sim.mode_byte = True, True, 0x0A
+        s = r.poll()
+        self.assertEqual((s.vfo, s.split, s.dig_submode), ("B", True, "USER-U"))
+
+    def test_toggle_vfo_and_repeater_allowed(self):
+        sim = SimulatedFT897(auto_tx=False)
+        r = Radio(sim)
+        r.toggle_vfo()
+        self.assertTrue(sim.vfo_b)
+        r.set_repeater("-", 600_000, 77.0)   # must not raise
+        r.set_clarifier(True, 500)
+
+    def test_reads_cannot_smuggle_writes(self):
+        r = Radio(SimulatedFT897(auto_tx=False))
+        with self.assertRaises(PermissionError):
+            r._query(P.cmd(P.OP_PTT_ON), 1)
+
+
+class BandPlanTests(unittest.TestCase):
+    def test_lookup(self):
+        from ft897cat import bandplan as BP
+        self.assertEqual(BP.segment_at("40m", 7_020_000)[2], "cw")
+        self.assertEqual(BP.nearby_spot(7_074_500)[1], "FT8")
+        self.assertIsNone(BP.licence_limit(5_360_000, "Foundation"))
+        self.assertEqual(BP.licence_limit(5_357_000, "Full"), 100)
+        self.assertIsNone(BP.licence_limit(5_360_000, "Full"))  # UK gap
+        self.assertEqual(BP.licence_limit(14_200_000, "Intermediate"), 100)
+        self.assertEqual(BP.rig_max_watts(433_500_000), 20)
+
+
+class RigServerTests(unittest.TestCase):
+    def setUp(self):
+        from ft897cat.rigctld import RigServer
+        self.poller = Poller(Radio(SimulatedFT897(auto_tx=False)), lambda s: None, interval=0.05)
+        self.poller.start()
+        self.srv = RigServer(lambda: self.poller)
+
+    def tearDown(self):
+        self.poller.stop()
+
+    def ask(self, line):
+        return self.srv.handle_line(line)[0]
+
+    def test_get_set(self):
+        self.assertEqual(self.ask("\\chk_vfo"), "0\n")
+        self.assertTrue(self.ask("\\dump_state").rstrip().endswith("done"))
+        self.assertEqual(self.ask("F 7074000"), "RPRT 0\n")
+        self.assertEqual(self.ask("f"), "7074000\n")
+        self.assertEqual(self.ask("M PKTUSB -1"), "RPRT 0\n")
+        self.assertEqual(self.ask("m"), "PKTUSB\n2400\n")
+        self.assertEqual(self.ask("\\get_freq"), "7074000\n")
+
+    def test_tx_vfo_follows_current_vfo(self):
+        import time
+        self.assertEqual(self.ask("V VFOB"), "RPRT 0\n")
+        time.sleep(1.5)                     # let the slow EEPROM read catch up
+        self.assertEqual(self.ask("v"), "VFOB\n")
+        self.assertEqual(self.ask("s"), "0\nVFOB\n")   # split off: TX on B
+
+    def test_no_ptt(self):
+        self.assertEqual(self.ask("T 1"), "RPRT -11\n")
+        self.assertEqual(self.ask("t"), "0\n")
+
+
+class LogbookTests(unittest.TestCase):
+    def test_dwell_and_tx_entries(self):
+        import tempfile
+        from ft897cat import logbook
+        d = tempfile.mkdtemp()
+        log = logbook.ActivityLog(d)
+        logbook.DWELL_S = 0
+        st = Radio(SimulatedFT897(auto_tx=False)).poll()
+        log.update(st)
+        self.assertEqual(log.count, 1)
+        files = sorted(os.listdir(d))
+        self.assertTrue(files[0].endswith(".adi") and files[1].endswith(".csv"))
+        logbook.DWELL_S = 10

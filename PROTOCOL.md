@@ -41,7 +41,7 @@ Byte 5 is the mode. Bit 7 means the narrow filter is on, so `0x88` is FM-N and `
 | 03 | CWR | 0C | PKT |
 | 04 | AM | | |
 
-DIG sub-mode (RTTY / PSK / USER, L/U) isn't in this reply. Hamlib reads it from EEPROM address `0x0078` (bits 7 to 5) using the undocumented `0xBB` command. Not implemented yet.
+DIG sub-mode (RTTY / PSK / USER, L/U) isn't in this reply. It's read from EEPROM, see below.
 
 ### 0xE7 RX status (1 byte)
 | Bit | Meaning |
@@ -59,7 +59,7 @@ Returns `FF` in receive.
 |-----|---------|
 | 7 | 0 = transmitting, 1 = receive *(Hamlib; one FT-817 source says swapped with bit 5)* |
 | 6 | 1 = high SWR |
-| 5 | split: polarity unconfirmed on the 897 (treated as 0 = split on) |
+| 5 | 1 = split on *(Hamlib's FT-897 driver; KA7OEI's FT-817 notes say the opposite)* |
 | 3-0 | Power output meter, 0 to 15 |
 
 ### 0xBD TX meters (undocumented)
@@ -69,19 +69,41 @@ In TX it returns 2 bytes. Layout per Hamlib's FT-897 driver:
 
 KA7OEI's FT-817 notes give a different layout (PWR/SWR, then MOD/ALC). If the bars look shuffled on a real radio, swap them in `decode_tx_meters()`. The app's "Raw bytes" box is there for exactly this sort of detective work.
 
+## EEPROM reads (0xBB, undocumented, read-only)
+
+`HI LO 00 00 BB` returns 2 bytes starting at the even address `HI LO&FE`. The byte you want is `reply[addr % 2]`. Addresses from Hamlib's FT-857/897 drivers:
+
+| Address | Bits | Meaning |
+|---------|------|---------|
+| `0x0068` | bit 0 | 0 = VFO A, 1 = VFO B |
+| `0x008D` | bit 7 | 1 = split on |
+| `0x0078` | bits 7 to 5 | DIG sub-mode: 0 RTTY-L, 1 RTTY-U, 2 PSK31-L, 3 PSK31-U, 4 USER-L, 5 USER-U |
+
+The app reads these about once a second in receive. It **never** writes EEPROM (`0xBC`).
+
 ## Set commands
 
-Each returns a single ack byte (usually `00`).
+Each returns a single ack byte (usually `00`). The app's whitelist is the first block; the second block is listed for reference and is refused by the app.
 
 | Send | Meaning |
 |------|---------|
 | `F1 F2 F3 F4 01` | Set frequency (BCD, same format as 0x03) |
 | `MM 00 00 00 07` | Set mode (MM from the table above, `88` = FM-N) |
-| `00 00 00 00 08` / `88` | PTT on / off |
 | `00 00 00 00 81` | Toggle VFO A/B |
 | `00 00 00 00 02` / `82` | Split on / off |
 | `00 00 00 00 05` / `85` | Clarifier on / off |
-| `00 00 00 00 00` / `80` | Lock on / off |
+| `SS 00 D1 D2 F5` | Clarifier offset: SS = `00` (+) or `FF` (-), D1 D2 = BCD of offset/10 Hz. -1230 Hz = `FF 00 01 23 F5` |
+| `09` / `49` / `89` `00 00 00 09` | Repeater shift minus / plus / simplex |
+| `F1 F2 F3 F4 F9` | Repeater offset, BCD in 10 Hz units. 600 kHz = `00 06 00 00 F9` |
+| `T1 T2 T1 T2 0B` | CTCSS tone, BCD tenths of Hz, TX then RX. 77.0 Hz = `07 70 07 70 0B` |
+| `4A` / `2A` / `8A` `00 00 00 0A` | CTCSS encoder on / encode+decode on / tones off |
+| | |
+| `00 00 00 00 08` / `88` | PTT on / off *(refused)* |
+| `00 00 00 00 00` / `80` | Lock on / off *(refused)* |
+| `00 00 00 00 0F` / `8F` | Power on / off *(refused)* |
+| `.. .. .. .. BC` | EEPROM write *(refused, and best avoided)* |
+
+There's no CAT command for RF power, so the app can't set it.
 
 ## Polling loop (what the PC app does, and what an Arduino should do)
 

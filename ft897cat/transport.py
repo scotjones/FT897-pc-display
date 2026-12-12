@@ -61,16 +61,34 @@ class SimulatedFT897:
 
     It decodes the same 5-byte commands and answers with the same reply
     bytes as a real radio, so the protocol code gets exercised for real.
-    It tunes around 20 m, fades signals in and out, and keys up now and then.
+    It tunes around 20 m, fades signals in and out, keys up now and then,
+    and has a scattering of fixed "stations" so a band sweep finds something.
     """
 
-    def __init__(self):
+    def __init__(self, auto_tx: bool = True):
         self.freq_hz = 14_195_000
         self.mode_byte = 0x01  # USB
+        self.other_vfo = (7_100_000, 0x00)
+        self.vfo_b = False
+        self.split = False
+        self.dig_submode = 5   # USER-U
         self._out = bytearray()
         self._t0 = time.monotonic()
+        self.auto_tx = auto_tx
         self._tx_until = 0.0
         self._next_tx = self._t0 + 15
+        rnd = random.Random(897)
+        # fixed carriers: (freq_hz, strength 0..15)
+        self.stations = [(f, rnd.randint(5, 14)) for f in
+                         (1_840_000, 3_573_000, 3_650_000, 3_700_000, 7_074_000,
+                          7_090_000, 7_130_000, 7_155_000, 10_136_000,
+                          14_074_000, 14_195_000, 14_230_000, 14_270_000,
+                          18_100_000, 21_074_000, 21_250_000, 24_915_000,
+                          28_074_000, 28_500_000, 50_313_000, 144_174_000,
+                          145_500_000, 145_725_000, 433_500_000)]
+        for _ in range(120):
+            base = rnd.choice((3_600_000, 7_000_000, 14_000_000, 21_000_000))
+            self.stations.append((base + rnd.randint(0, 300) * 1000, rnd.randint(2, 10)))
 
     # -- transport interface -------------------------------------------------
     def write(self, data: bytes) -> None:
@@ -79,7 +97,7 @@ class SimulatedFT897:
         self._out += self._handle(data)
 
     def read(self, n: int) -> bytes:
-        time.sleep(0.01)  # a real radio takes ~60 ms; keep demo snappy
+        time.sleep(0.005)  # a real radio takes ~60 ms; keep demo snappy
         chunk, self._out = bytes(self._out[:n]), self._out[n:]
         return chunk
 
@@ -91,11 +109,21 @@ class SimulatedFT897:
 
     # -- radio behaviour -----------------------------------------------------
     def _transmitting(self) -> bool:
+        if not self.auto_tx:
+            return False
         now = time.monotonic()
         if now >= self._next_tx and now >= self._tx_until:
             self._tx_until = now + random.uniform(3, 6)
             self._next_tx = self._tx_until + random.uniform(20, 40)
         return now < self._tx_until
+
+    def _signal(self, t: float) -> int:
+        best = 1 + random.random() * 1.5            # band noise
+        for f, strength in self.stations:
+            off = abs(self.freq_hz - f)
+            if off < 3000:
+                best = max(best, strength * (1 - off / 3000) + math.sin(t / 3 + f) * 1.5)
+        return max(0, min(15, int(best + random.uniform(-0.7, 0.7))))
 
     def _handle(self, c: bytes) -> bytes:
         op = c[4]
@@ -103,13 +131,10 @@ class SimulatedFT897:
         tx = self._transmitting()
 
         if op == P.OP_READ_FREQ_MODE:
-            if not tx:  # slow tune while listening
-                self.freq_hz += random.choice((0, 0, 0, 10, 10, 50, -10))
             return bytes(P.freq_to_bcd(self.freq_hz)) + bytes((self.mode_byte,))
 
         if op == P.OP_READ_RX_STATUS:
-            s = int(5 + 5 * math.sin(t / 3) + random.uniform(-1.5, 1.5))
-            s = max(0, min(15, s))
+            s = self._signal(t)
             squelch = 0x80 if s < 3 else 0x00
             return bytes((squelch | s,))
 
@@ -117,7 +142,7 @@ class SimulatedFT897:
             if not tx:
                 return b"\xff"
             po = max(0, min(15, int(9 + 4 * math.sin(t * 4) + random.uniform(-2, 2))))
-            return bytes((0x20 | po,))  # keyed, no split, SWR fine
+            return bytes((po | (0x20 if self.split else 0),))
 
         if op == P.OP_READ_TX_METERS:
             if not tx:
@@ -128,12 +153,21 @@ class SimulatedFT897:
             mod = max(0, min(15, int(7 + 6 * math.sin(t * 6))))
             return bytes((pwr << 4 | alc, swr << 4 | mod))
 
+        if op == P.OP_READ_EEPROM:
+            addr = c[0] << 8 | c[1]
+            mem = {P.EEPROM_VFO: 0x01 if self.vfo_b else 0x00,
+                   P.EEPROM_SPLIT: 0x80 if self.split else 0x00,
+                   P.EEPROM_DIG_MODE: self.dig_submode << 5}
+            return bytes((mem.get(addr, 0), mem.get(addr + 1, 0)))
+
         if op == P.OP_SET_FREQ:
             self.freq_hz = P.bcd_to_freq(c[:4])
-            return b"\x00"
-
-        if op == P.OP_SET_MODE:
+        elif op == P.OP_SET_MODE:
             self.mode_byte = c[0]
-            return b"\x00"
-
+        elif op == P.OP_TOGGLE_VFO:
+            (self.freq_hz, self.mode_byte), self.other_vfo = \
+                self.other_vfo, (self.freq_hz, self.mode_byte)
+            self.vfo_b = not self.vfo_b
+        elif op in (P.OP_SPLIT_ON, P.OP_SPLIT_OFF):
+            self.split = op == P.OP_SPLIT_ON
         return b"\x00"
