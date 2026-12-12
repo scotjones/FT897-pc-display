@@ -46,6 +46,31 @@ OP_PTT_OFF = 0x88
 OP_READ_RX_STATUS = 0xE7
 OP_READ_TX_STATUS = 0xF7
 OP_READ_TX_METERS = 0xBD   # undocumented by Yaesu, used by Hamlib
+OP_READ_EEPROM = 0xBB      # undocumented, read-only, used by Hamlib
+OP_SET_CLAR_FREQ = 0xF5
+OP_SET_RPT_OFFSET = 0xF9
+OP_SET_TONE_MODE = 0x0A    # CTCSS/DCS on/off (P1 selects which)
+OP_SET_CTCSS_TONE = 0x0B
+
+# EEPROM addresses (from Hamlib's FT-857/897 drivers). Reads only.
+EEPROM_VFO = 0x0068        # bit 0: 0 = VFO A, 1 = VFO B
+EEPROM_SPLIT = 0x008D      # bit 7: 1 = split on
+EEPROM_DIG_MODE = 0x0078   # bits 7-5: DIG sub-mode
+
+DIG_SUBMODES = ["RTTY-L", "RTTY-U", "PSK31-L", "PSK31-U", "USER-L", "USER-U"]
+
+# Repeater shift (P1 of opcode 0x09)
+RPT_SHIFT = {"-": 0x09, "+": 0x49, "simplex": 0x89}
+# Tone mode (P1 of opcode 0x0A)
+TONE_MODE = {"ctcss_enc": 0x4A, "ctcss": 0x2A, "off": 0x8A}
+
+# Standard CTCSS tones the FT-897 supports (Hz)
+CTCSS_TONES = [67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8,
+               97.4, 100.0, 103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3,
+               131.8, 136.5, 141.3, 146.2, 151.4, 156.7, 159.8, 162.2, 165.5,
+               167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8,
+               196.6, 199.5, 203.5, 206.5, 210.7, 218.1, 225.7, 229.1, 233.6,
+               241.8, 250.3, 254.1]
 
 # Expected reply lengths for read commands
 REPLY_LEN = {
@@ -124,6 +149,9 @@ class RadioState:
     tx: Optional[TxStatus] = None
     meters: Optional[TxMeters] = None
     error: Optional[str] = None
+    vfo: Optional[str] = None          # "A" / "B" (EEPROM read, may be None)
+    split: Optional[bool] = None       # from EEPROM in RX, F7 in TX
+    dig_submode: Optional[str] = None  # e.g. "USER-U" when mode is DIG
     raw_log: dict = field(default_factory=dict)   # opcode -> last reply bytes
 
 
@@ -157,6 +185,55 @@ def cmd_set_freq(freq_hz: int) -> bytes:
 
 def cmd_set_mode(mode: str) -> bytes:
     return cmd(OP_SET_MODE, MODE_BY_NAME[mode.upper()])
+
+
+def cmd_toggle_vfo() -> bytes:
+    return cmd(OP_TOGGLE_VFO)
+
+
+def cmd_split(on: bool) -> bytes:
+    return cmd(OP_SPLIT_ON if on else OP_SPLIT_OFF)
+
+
+def cmd_clar(on: bool) -> bytes:
+    return cmd(OP_CLAR_ON if on else OP_CLAR_OFF)
+
+
+def cmd_set_clar_offset(offset_hz: int) -> bytes:
+    """Clarifier offset, +/- 9.99 kHz in 10 Hz steps. P1 = 0x00 (+) or
+    0xFF (-), P2 unused, P3-P4 = BCD of |offset| / 10. (Hamlib ft897.c)"""
+    tens = min(999, abs(int(offset_hz)) // 10)
+    s = f"{tens:04d}"
+    return bytes((0xFF if offset_hz < 0 else 0x00, 0x00,
+                  int(s[0]) << 4 | int(s[1]), int(s[2]) << 4 | int(s[3]),
+                  OP_SET_CLAR_FREQ))
+
+
+def cmd_set_rpt_shift(direction: str) -> bytes:
+    return cmd(OP_RPT_SHIFT, RPT_SHIFT[direction])
+
+
+def cmd_set_rpt_offset(offset_hz: int) -> bytes:
+    """Repeater offset, same BCD format as frequency (10 Hz units)."""
+    return bytes(freq_to_bcd(offset_hz)) + bytes((OP_SET_RPT_OFFSET,))
+
+
+def cmd_set_ctcss_tone(tone_hz: float) -> bytes:
+    """P1-P2 = TX tone, P3-P4 = RX tone, each 4 BCD digits of tenths of Hz.
+    e.g. 77.0 Hz -> 07 70 07 70 0B."""
+    s = f"{int(round(tone_hz * 10)):04d}"
+    b = [int(s[0]) << 4 | int(s[1]), int(s[2]) << 4 | int(s[3])]
+    return bytes(b + b + [OP_SET_CTCSS_TONE])
+
+
+def cmd_set_tone_mode(mode: str) -> bytes:
+    return cmd(OP_SET_TONE_MODE, TONE_MODE[mode])
+
+
+def cmd_read_eeprom(addr: int) -> bytes:
+    """Reads 2 bytes starting at the even address; reply byte addr % 2 is
+    the one asked for."""
+    return cmd(OP_READ_EEPROM, addr >> 8, addr & 0xFE)
 
 
 # ---------------------------------------------------------------------------
@@ -220,8 +297,8 @@ def decode_tx_status(b: int) -> TxStatus:
     In receive the radio answers 0xFF (Hamlib relies on this).
     bit 7: 0 = PTT keyed (transmitting), 1 = receive
     bit 6: 1 = high SWR warning
-    bit 5: split (polarity NOT confirmed on the 897: sources disagree;
-           treated here as 0 = split on, per KA7OEI)
+    bit 5: 1 = split on (Hamlib's FT-897 driver; KA7OEI's FT-817 notes
+           say the opposite, Hamlib is the one in daily use on 897s)
     bits 3-0: power output meter 0..15
     Note: one source claims bits 5 and 7 are swapped. Hamlib's reading of
     bit 7 is used because it is in daily use by lots of FT-897 owners.
@@ -231,7 +308,7 @@ def decode_tx_status(b: int) -> TxStatus:
         transmitting=tx,
         po_raw=(b & 0x0F) if tx else 0,
         high_swr=bool(b & 0x40) if tx else False,
-        split=(not (b & 0x20)) if tx else False,
+        split=bool(b & 0x20) if tx else False,
         raw=b,
     )
 

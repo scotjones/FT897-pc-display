@@ -13,3 +13,7 @@ settings.json
 .idea/
 Thumbs.db
 .DS_Store
+
+# Your own data
+favourites.json
+logs/

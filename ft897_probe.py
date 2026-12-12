@@ -20,11 +20,12 @@ import time
 from ft897cat import protocol as P
 from ft897cat.transport import SerialTransport, list_serial_ports
 
-ALLOWED = {P.cmd_read_freq_mode(), P.cmd_read_rx_status(), P.cmd_read_tx_status()}
+READ_OPS = {P.OP_READ_FREQ_MODE, P.OP_READ_RX_STATUS, P.OP_READ_TX_STATUS,
+            P.OP_READ_EEPROM}
 
 
 def query(t, command, n):
-    assert command in ALLOWED, "probe only sends read commands"
+    assert command[4] in READ_OPS, "probe only sends read commands"
     t.reset_input()
     t.write(command)
     return t.read(n)
@@ -60,6 +61,9 @@ def main():
     ap.add_argument("--port")
     ap.add_argument("--baud", type=int)
     ap.add_argument("--count", type=int, default=10)
+    ap.add_argument("--features", action="store_true",
+                    help="also read VFO/split/DIG from EEPROM (read-only) and test "
+                         "the rig server with read queries")
     a = ap.parse_args()
 
     # Skip Bluetooth virtual ports: they hang on write and are never the radio
@@ -100,8 +104,43 @@ def main():
             line += f"  | decode error: {e}"
         print(line)
         time.sleep(0.3)
+    if a.features:
+        features(t)
     t.close()
     return 0
+
+
+def features(t):
+    print("\nEEPROM reads (0xBB, read-only):")
+    for name, addr in (("VFO", P.EEPROM_VFO), ("split", P.EEPROM_SPLIT),
+                       ("DIG sub-mode", P.EEPROM_DIG_MODE)):
+        r = query(t, P.cmd_read_eeprom(addr), 2)
+        print(f"  {name:13} addr {addr:04X}: reply {r.hex(' ').upper() or 'nothing'}")
+        if len(r) == 2:
+            b = r[addr % 2]
+            if addr == P.EEPROM_VFO:
+                print(f"                -> VFO {'B' if b & 1 else 'A'}")
+            elif addr == P.EEPROM_SPLIT:
+                print(f"                -> split {'ON' if b & 0x80 else 'off'}")
+            else:
+                print(f"                -> {P.DIG_SUBMODES[b >> 5] if (b >> 5) < 6 else '?'}"
+                      " (only meaningful in DIG mode)")
+
+    from ft897cat.radio import Poller, Radio
+    from ft897cat.rigctld import RigServer, probe as ask
+    print("\nRig server (reads only) on 127.0.0.1:4599:")
+    poller = Poller(Radio(t), lambda s: None)
+    poller.start()
+    srv = RigServer(lambda: poller, port=4599)
+    srv.start()
+    time.sleep(1)
+    try:
+        for q in ("f", "m", "v", "s", "t", "l STRENGTH"):
+            print(f"  {q:11} -> {ask(port=4599, line=q).strip().replace(chr(10), ' | ')}")
+    finally:
+        srv.stop()
+        poller.stop()
+        poller.join(2)
 
 
 if __name__ == "__main__":
