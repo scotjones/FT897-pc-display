@@ -247,7 +247,7 @@ class FreqDisplay(tk.Canvas):
         self.hover = None
         self._text = None
         self.create_text(width, self.h * 0.74, text="MHz", anchor="se",
-                         fill=DIM, font=self.unit_font)
+                         fill="#b08a3a", font=self.unit_font)
         self.marker = self.create_rectangle(0, 0, 0, 0, fill=LCD, outline="",
                                             state="hidden")
         self.set_text("--.---.--")

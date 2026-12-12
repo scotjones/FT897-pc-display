@@ -165,6 +165,7 @@ class App:
         f = self.ui_font
         disp = tk.Frame(self.root, bg=PANEL)
         disp.pack(fill="x", padx=10, pady=6)
+        disp.columnconfigure(1, weight=1)
         self.meter = AnalogMeter(disp)
         self.meter.grid(row=0, column=0, rowspan=3, padx=(10, 14), pady=10)
 
@@ -196,7 +197,7 @@ class App:
                                  font=(self.big_font, 18, "bold"))
         self.band_lbl.pack(side="left")
         self.strip = BandStrip(brow, f, width=440)
-        self.strip.pack(side="left", padx=(4, 10))
+        self.strip.pack(side="left", fill="x", expand=True, padx=(4, 10))
 
     def _build_meters(self):
         f = self.ui_font

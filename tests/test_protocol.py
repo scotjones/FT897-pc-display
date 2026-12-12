@@ -186,6 +186,13 @@ class RigServerTests(unittest.TestCase):
         self.assertEqual(self.ask("m"), "PKTUSB\n2400\n")
         self.assertEqual(self.ask("\\get_freq"), "7074000\n")
 
+    def test_tx_vfo_follows_current_vfo(self):
+        import time
+        self.assertEqual(self.ask("V VFOB"), "RPRT 0\n")
+        time.sleep(1.5)                     # let the slow EEPROM read catch up
+        self.assertEqual(self.ask("v"), "VFOB\n")
+        self.assertEqual(self.ask("s"), "0\nVFOB\n")   # split off: TX on B
+
     def test_no_ptt(self):
         self.assertEqual(self.ask("T 1"), "RPRT -11\n")
         self.assertEqual(self.ask("t"), "0\n")

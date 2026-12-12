@@ -81,7 +81,9 @@ class SignalHistory(tk.Canvas):
         for sec in range(0, span + 1, span // 5):
             x = self.r - (self.r - self.l) * sec / span
             lab = "now" if sec == 0 else (f"-{sec // 60}m" if sec >= 60 else f"-{sec}s")
-            self.create_text(x, self.b + 9, text=lab, font=(self.f, 8), fill="#8b97a3")
+            anchor = "e" if sec == 0 else ("w" if sec == span else "center")
+            self.create_text(x, self.b + 9, text=lab, font=(self.f, 8), fill="#8b97a3",
+                             anchor=anchor)
         if reschedule:
             self.after(1000, self._redraw)
 
@@ -97,8 +99,20 @@ class BandStrip(tk.Canvas):
         self.w = width
         self.x0, self.x1 = 4, width - 4
         self._key = None
+        self._last = None
+        self.bind("<Configure>", self._resized)
+
+    def _resized(self, e):
+        if e.width < 50 or e.width == self.w:
+            return
+        self.w = e.width
+        self.x0, self.x1 = 4, e.width - 4
+        self._key = None
+        if self._last:
+            self.update_view(*self._last)
 
     def update_view(self, band, freq_hz, licence_class):
+        self._last = (band, freq_hz, licence_class)
         key = (band, freq_hz // 100, licence_class)
         if key == self._key:
             return

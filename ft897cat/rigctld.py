@@ -222,7 +222,10 @@ class RigServer:
             raise PermissionError("PTT is disabled in this app")
         if cmd == "s":
             st = self._state()
-            return ("1\nVFOB\n" if st.split else "0\nVFOA\n"), False
+            cur = st.vfo or "A"
+            other = "B" if cur == "A" else "A"
+            # Split off: you transmit on the VFO you're on. Split on: the other one.
+            return (f"1\nVFO{other}\n" if st.split else f"0\nVFO{cur}\n"), False
         if cmd == "S":
             on = args[0] == "1"
             self._do(lambda r: r.set_split(on))
