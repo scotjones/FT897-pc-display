@@ -17,3 +17,9 @@ Thumbs.db
 # Your own data
 favourites.json
 logs/
+
+# Installer build output
+build/
+dist/
+packaging/build/
+packaging/__pycache__/
