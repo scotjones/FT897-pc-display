@@ -42,7 +42,10 @@ jobs:
             Write-Host "== $label"
             $p = Start-Process msiexec -Wait -PassThru -ArgumentList (@("/i", "`"$msi`"", "/qn", "/l*v", "install-$label.log") + $props)
             if ($p.ExitCode) { Get-Content "install-$label.log" -Tail 60; throw "install failed: $($p.ExitCode)" }
-            if (-not (Test-Path $exe)) { throw "exe not at $exe" }
+            if (-not (Test-Path $exe)) {
+              Select-String -Path "install-$label.log" -Pattern "APPLICATIONFOLDER|WixSet|ALLUSERS" | Select-Object -Last 25
+              throw "exe not at $exe"
+            }
             $app = Start-Process $exe -ArgumentList "--demo" -PassThru
             Start-Sleep 10
             if ($app.HasExited) { throw "app exited early with $($app.ExitCode)" }
